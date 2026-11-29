@@ -8,6 +8,30 @@ from .base import EvaluationHandler
 
 LOGGER = logging.getLogger(__name__)
 
+# A choice letter has to stand alone: end of reply, punctuation, or a line break
+# after it. That skips "I think C", "I'll extract", "Answer: None", "a function".
+_LETTER = r"([A-Za-z])(?=$|\s*\n|\s+(?![A-Za-z])|[).:,;!?\]*_\"`\u3002]|['\u2019](?![A-Za-z]))"
+# "The answer is C", "Final answer letter: B", "**Answer:** (D)".
+_ANSWER_IS_RE = re.compile(
+    r"(?i:\banswer(?:\s+letter)?(?:\s+is)?)[*_]*\s*[:=\-\u2013\u2014]?[*_]*\s*[*_'\"`(\[]*" + _LETTER
+)
+# A reply that starts with the letter: "C", "c)", "(C)", "**C**", "- C", "1. C", "C. Paris".
+_LEADING_LETTER_RE = re.compile(r"^(?:[\s\-#>*_`'\"(\[]|\d+[.)])*" + _LETTER)
+
+
+def _parse_choice_letter(raw_response: str, valid_letters: str) -> Optional[str]:
+    """Read the answer letter from an extractor reply, or None if there isn't one."""
+    text = (raw_response or "").strip()
+    for match in reversed(list(_ANSWER_IS_RE.finditer(text))):
+        letter = match.group(1).upper()
+        if letter in valid_letters:
+            return letter
+
+    match = _LEADING_LETTER_RE.match(text)
+    if match and match.group(1).upper() in valid_letters:
+        return match.group(1).upper()
+    return None
+
 
 class BaseMCQHandler(EvaluationHandler):
     """Shared logic for multiple-choice (letter-based) evaluations."""
@@ -51,18 +75,7 @@ class BaseMCQHandler(EvaluationHandler):
                 max_output_tokens=5,
             )
 
-            extracted = raw_response.strip().upper()
-
-            # Try to extract letter from response (handles "The answer is: A" etc.)
-            answer_match = re.search(r'(?:THE ANSWER IS:?\s*)?([A-Z])', extracted, re.IGNORECASE)
-            if answer_match:
-                extracted = answer_match.group(1).upper()
-
-            # Validate it's in the valid set
-            if extracted in valid_letters:
-                return extracted
-
-            return None
+            return _parse_choice_letter(raw_response, valid_letters)
 
         except Exception as exc:
             LOGGER.error(f"Error in LLM-based answer extraction: {exc}")
