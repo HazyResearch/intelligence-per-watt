@@ -447,7 +447,12 @@ class ToolRegistry:
                 if isinstance(keys, str):
                     keys = (keys,)
                 if not any(os.environ.get(key) for key in keys):
-                    continue
+                    # A keyless self-hosted Firecrawl is usable too.
+                    from ipw.agents.mcp.tool_server import FIRECRAWL_DEFAULT_API_URL
+
+                    search_url = os.environ.get("FIRECRAWL_API_URL", "").rstrip("/")
+                    if name != "web_search" or not search_url or search_url == FIRECRAWL_DEFAULT_API_URL:
+                        continue
             available.append(name)
 
         return available

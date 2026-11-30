@@ -251,6 +251,19 @@ class TestWebSearchServerFirecrawl:
         assert result.content.startswith("Search error: ConnectError")
         assert result.cost_usd == 0.0
 
+    @pytest.mark.parametrize("payload", [{"success": False, "error": "Search unavailable"}, []])
+    def test_unsuccessful_payload_is_not_billed(
+        self, monkeypatch: pytest.MonkeyPatch, payload
+    ) -> None:
+        monkeypatch.setenv("FIRECRAWL_API_KEY", "fc-test")
+        self._mock_post(monkeypatch, payload=payload)
+
+        result = WebSearchServer().execute("q")
+
+        assert result.content.startswith("Search error:")
+        assert result.metadata["error"]
+        assert result.cost_usd == 0.0
+
     def test_truncation_limits_apply(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("FIRECRAWL_API_KEY", "fc-test")
         payload = {"data": {"web": [{"title": "Long", "url": "https://example.com", "description": "x" * 500}]}}

@@ -399,8 +399,18 @@ class WebSearchServer(BaseMCPServer):
                 metadata={"tool": "web_search", "provider": "firecrawl", "error": str(e)},
             )
 
-        if not isinstance(payload, dict):
-            payload = {}
+        if not isinstance(payload, dict) or payload.get("success") is False:
+            error = (
+                str(payload.get("error") or "Firecrawl search failed")
+                if isinstance(payload, dict)
+                else "Invalid Firecrawl response"
+            )
+            return MCPToolResult(
+                content=f"Search error: {error}",
+                usage={},
+                cost_usd=0.0,
+                metadata={"tool": "web_search", "provider": "firecrawl", "error": error},
+            )
         data = payload.get("data")
         results = (data.get("web") if isinstance(data, dict) else None) or []
         content = self._format_results(

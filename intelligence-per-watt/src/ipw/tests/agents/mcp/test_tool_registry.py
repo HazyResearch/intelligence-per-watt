@@ -95,9 +95,22 @@ class TestToolRegistry:
     ) -> None:
         monkeypatch.delenv("TAVILY_API_KEY", raising=False)
         monkeypatch.delenv("FIRECRAWL_API_KEY", raising=False)
+        monkeypatch.delenv("FIRECRAWL_API_URL", raising=False)
         assert "web_search" not in registry.discover_available_tools()
         monkeypatch.setenv("FIRECRAWL_API_KEY", "fc-test")
         assert "web_search" in registry.discover_available_tools()
+
+    @pytest.mark.parametrize(
+        "api_url,available",
+        [("http://localhost:3002/", True), ("https://api.firecrawl.dev/", False), ("", False)],
+    )
+    def test_web_search_keyless_self_hosted_discovery(
+        self, registry: ToolRegistry, monkeypatch: pytest.MonkeyPatch, api_url: str, available: bool
+    ) -> None:
+        monkeypatch.delenv("TAVILY_API_KEY", raising=False)
+        monkeypatch.delenv("FIRECRAWL_API_KEY", raising=False)
+        monkeypatch.setenv("FIRECRAWL_API_URL", api_url)
+        assert ("web_search" in registry.discover_available_tools()) is available
 
     def test_get_all_specs_nonempty(self, registry: ToolRegistry) -> None:
         specs = registry.get_all_specs()
