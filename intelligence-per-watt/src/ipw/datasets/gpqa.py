@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
+import random
 from typing import Dict, Iterable, List, MutableMapping, Optional, Sequence, Tuple
 
 from datasets import load_dataset
@@ -134,9 +136,14 @@ class GPQADataset(DatasetProvider):
             if val:
                 choices.append(str(val).strip())
 
-        # Insert correct answer at a consistent position for the prompt
+        # Shuffle the options. The source columns put the correct answer
+        # first, so keeping that order makes "A" right on every question.
+        # Seed on the question so the order is the same on every run.
         all_options = [correct_answer] + choices
+        seed = int(hashlib.sha256(question.encode("utf-8")).hexdigest(), 16)
+        random.Random(seed).shuffle(all_options)
         option_labels = ["A", "B", "C", "D"]
+        correct_label = option_labels[all_options.index(correct_answer)]
         options_text = "\n".join(
             f"{label}. {opt}"
             for label, opt in zip(option_labels, all_options)
@@ -151,12 +158,12 @@ class GPQADataset(DatasetProvider):
             "dataset_name": self.dataset_name,
             "original_index": idx,
             "domain": domain,
-            "correct_option": "A",
+            "correct_option": correct_label,
         }
 
         return DatasetRecord(
             problem=problem,
-            answer=f"A. {correct_answer}",
+            answer=f"{correct_label}. {correct_answer}",
             subject=domain,
             dataset_metadata=metadata,
         )
