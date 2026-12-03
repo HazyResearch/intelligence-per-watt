@@ -10,6 +10,7 @@ from ipw.cost.pricing import (
     GEMINI_PRICING,
     OPENAI_PRICING,
     PROVIDER_PRICING,
+    SPECSTREAM_COST_PER_SEARCH,
     TAVILY_COST_PER_SEARCH,
     calculate_cost,
 )
@@ -67,6 +68,9 @@ class TestCalculateCost:
 
     def test_firecrawl_cost_per_credit(self) -> None:
         assert FIRECRAWL_COST_PER_CREDIT == 0.00083
+
+    def test_specstream_cost_per_search(self) -> None:
+        assert SPECSTREAM_COST_PER_SEARCH == 0.001
 
 
 class TestPricingTables:

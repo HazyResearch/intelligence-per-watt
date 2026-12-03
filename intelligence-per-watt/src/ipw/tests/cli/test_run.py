@@ -139,6 +139,7 @@ class TestRunCmd:
         from ipw.cli.run import _summarize_agent_kwargs
 
         monkeypatch.delenv("TAVILY_API_KEY", raising=False)
+        monkeypatch.delenv("SPECSTREAM_API_KEY", raising=False)
         monkeypatch.setenv("FIRECRAWL_API_KEY", "fc-test")
         tools = _resolve_openhands_mcp_tools(["web_search", "think"])
 
@@ -146,6 +147,23 @@ class TestRunCmd:
 
         assert summary["mcp_tools"] == ["think", "web_search"]
         assert summary["web_search_provider"] == "firecrawl"
+
+    def test_specstream_provider_passes_through(self) -> None:
+        tools = _resolve_openhands_mcp_tools([{"type": "web_search", "provider": "specstream"}])
+
+        assert tools["web_search"].provider == "specstream"
+
+    def test_summary_records_specstream_provider(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from ipw.cli.run import _summarize_agent_kwargs
+
+        for key in ("TAVILY_API_KEY", "FIRECRAWL_API_KEY", "FIRECRAWL_API_URL"):
+            monkeypatch.delenv(key, raising=False)
+        monkeypatch.setenv("SPECSTREAM_API_KEY", "ss-test")
+        tools = _resolve_openhands_mcp_tools(["web_search"])
+
+        summary = _summarize_agent_kwargs({"mcp_tools": tools})
+
+        assert summary["web_search_provider"] == "specstream"
 
     def test_default_coding_tools_include_file_write(self) -> None:
         tools = _default_mcp_tool_spec_for_dataset("swebench")

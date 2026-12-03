@@ -78,6 +78,8 @@ TAVILY_COST_PER_SEARCH: float = 0.01
 # Firecrawl bills credits (search: 2 per 10 results). Rate is the Standard plan,
 # billed yearly: $83 for 100,000 credits.
 FIRECRAWL_COST_PER_CREDIT: float = 0.00083
+# SpecStream fast tier: $1 per 1,000 searches (default tier is $5 per 1,000).
+SPECSTREAM_COST_PER_SEARCH: float = 0.001
 
 # ---------------------------------------------------------------------------
 # Unified lookup
@@ -127,6 +129,7 @@ __all__ = [
     "GEMINI_PRICING",
     "OPENAI_PRICING",
     "PROVIDER_PRICING",
+    "SPECSTREAM_COST_PER_SEARCH",
     "TAVILY_COST_PER_SEARCH",
     "calculate_cost",
 ]

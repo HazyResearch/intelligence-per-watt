@@ -61,6 +61,7 @@ All prices are per 1 million tokens in USD.
 |------|------|------|
 | Tavily web search | $0.01 | per search |
 | Firecrawl web search | $0.00083 | per credit (2 credits per 10 results, Standard plan rate) |
+| SpecStream web search | $0.001 | per search (fast tier, $1 per 1,000; the default tier is $5 per 1,000) |
 
 ## Usage
 

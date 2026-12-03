@@ -132,6 +132,7 @@ OPENAI_API_KEY=sk-...
 ANTHROPIC_API_KEY=sk-ant-...   # Anthropic models
 TAVILY_API_KEY=tvly-...        # Web search in agents
 FIRECRAWL_API_KEY=fc-...       # Web search in agents via Firecrawl
+SPECSTREAM_API_KEY=...         # Web search in agents via SpecStream
 ```
 
 ## Verify Installation
