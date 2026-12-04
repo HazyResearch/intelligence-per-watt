@@ -96,8 +96,18 @@ class TestToolRegistry:
         monkeypatch.delenv("TAVILY_API_KEY", raising=False)
         monkeypatch.delenv("FIRECRAWL_API_KEY", raising=False)
         monkeypatch.delenv("FIRECRAWL_API_URL", raising=False)
+        monkeypatch.delenv("SPECSTREAM_API_KEY", raising=False)
         assert "web_search" not in registry.discover_available_tools()
         monkeypatch.setenv("FIRECRAWL_API_KEY", "fc-test")
+        assert "web_search" in registry.discover_available_tools()
+
+    def test_web_search_available_with_specstream_key(
+        self, registry: ToolRegistry, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        for key in ("TAVILY_API_KEY", "FIRECRAWL_API_KEY", "FIRECRAWL_API_URL", "SPECSTREAM_API_KEY"):
+            monkeypatch.delenv(key, raising=False)
+        assert "web_search" not in registry.discover_available_tools()
+        monkeypatch.setenv("SPECSTREAM_API_KEY", "ss-test")
         assert "web_search" in registry.discover_available_tools()
 
     @pytest.mark.parametrize(
@@ -109,6 +119,7 @@ class TestToolRegistry:
     ) -> None:
         monkeypatch.delenv("TAVILY_API_KEY", raising=False)
         monkeypatch.delenv("FIRECRAWL_API_KEY", raising=False)
+        monkeypatch.delenv("SPECSTREAM_API_KEY", raising=False)
         monkeypatch.setenv("FIRECRAWL_API_URL", api_url)
         assert ("web_search" in registry.discover_available_tools()) is available
 

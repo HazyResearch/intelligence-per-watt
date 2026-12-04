@@ -186,10 +186,10 @@ class ToolRegistry:
         self.register(ToolSpec(
             name="web_search",
             category=ToolCategory.SEARCH,
-            description="Search the web via Tavily API ($0.01/search) or Firecrawl.",
+            description="Search the web via Tavily API ($0.01/search), Firecrawl or SpecStream.",
             estimated_latency_ms=500,
             estimated_cost_usd=0.01,
-            requires_api_key=("TAVILY_API_KEY", "FIRECRAWL_API_KEY"),
+            requires_api_key=("TAVILY_API_KEY", "FIRECRAWL_API_KEY", "SPECSTREAM_API_KEY"),
             capabilities=["search", "retrieval", "current_info"],
             adp_domains=["agenttuning_webshop", "mind2web", "go-browse-wa"],
         ))

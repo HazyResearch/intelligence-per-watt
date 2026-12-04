@@ -132,9 +132,11 @@ Model Context Protocol servers provide tool capabilities to agents. Each MCP ser
 
 | Server | Backend |
 |--------|---------|
-| `WebSearchServer` | Tavily API (`TAVILY_API_KEY`) or [Firecrawl](https://www.firecrawl.dev/app/api-keys?utm_source=intelligence-per-watt&utm_medium=integration) search API (`FIRECRAWL_API_KEY`) |
+| `WebSearchServer` | Tavily API (`TAVILY_API_KEY`) or [Firecrawl](https://www.firecrawl.dev/app/api-keys?utm_source=intelligence-per-watt&utm_medium=integration) search API (`FIRECRAWL_API_KEY`) or [SpecStream](https://specstream.ai) web search API (`SPECSTREAM_API_KEY`) |
 
 Tavily is used when `TAVILY_API_KEY` is set, and Firecrawl when only `FIRECRAWL_API_KEY` is. To pick one explicitly, set `provider` on the `web_search` entry of `mcp_tools` in `--agent-kwargs`, for example `{"type": "web_search", "provider": "firecrawl"}`. Set `FIRECRAWL_API_URL` to use a [self-hosted Firecrawl](https://docs.firecrawl.dev/contributing/self-host); no key is needed if the instance runs without auth, and its searches are recorded at zero cost. The two providers return different content (Firecrawl returns result descriptions, with no `Summary:` answer, and ignores `search_depth` and `include_answer`), so compare accuracy within one provider. The run summary records which one was used as `web_search_provider`.
+
+SpecStream is used only when it is picked with `{"type": "web_search", "provider": "specstream"}` or when `SPECSTREAM_API_KEY` is the only search key set, so adding it does not change a Tavily or Firecrawl setup. It searches on the fast tier, caps `max_results` at 20, returns result snippets with no `Summary:` answer, and ignores `search_depth` and `include_answer`. Set `SPECSTREAM_API_URL` to point at another base URL (default `https://api.specstream.ai/v1`).
 
 ---
 

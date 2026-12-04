@@ -16,13 +16,15 @@ import zipfile
 from typing import Any, List, Optional
 
 from ipw.agents.mcp.base import BaseMCPServer, MCPToolResult
-from ipw.cost.pricing import FIRECRAWL_COST_PER_CREDIT
+from ipw.cost.pricing import FIRECRAWL_COST_PER_CREDIT, SPECSTREAM_COST_PER_SEARCH
 
 FIRECRAWL_DEFAULT_API_URL = "https://api.firecrawl.dev"
 FIRECRAWL_KEYS_URL = (
     "https://www.firecrawl.dev/app/api-keys"
     "?utm_source=intelligence-per-watt&utm_medium=integration"
 )
+SPECSTREAM_DEFAULT_API_URL = "https://api.specstream.ai/v1"
+SPECSTREAM_MAX_RESULTS = 20
 
 
 def _resolve_workspace_abbrev_path(file_path: str, working_dir: str | None) -> str:
@@ -218,7 +220,7 @@ class CalculatorServer(BaseMCPServer):
 
 
 class WebSearchServer(BaseMCPServer):
-    """MCP server for web search via Tavily API or Firecrawl.
+    """MCP server for web search via Tavily API, Firecrawl or SpecStream.
 
     Tavily provides high-quality, AI-optimized search results designed
     for LLM consumption with structured, relevant content.
@@ -237,11 +239,17 @@ class WebSearchServer(BaseMCPServer):
     do not apply, and there is no ``Summary:`` line. Firecrawl cost is the
     reported credits at :data:`ipw.cost.pricing.FIRECRAWL_COST_PER_CREDIT`,
     and zero for a self-hosted instance.
+
+    ``provider="specstream"`` searches with ``SPECSTREAM_API_KEY`` on the fast
+    tier. It is picked automatically only when neither Tavily nor Firecrawl is
+    configured. It returns result snippets with no ``Summary:`` line, ignores
+    ``search_depth`` and ``include_answer``, caps ``max_results`` at 20, and
+    costs :data:`ipw.cost.pricing.SPECSTREAM_COST_PER_SEARCH` per search.
     """
 
     # Cost per search in USD
     COST_PER_SEARCH = 0.01
-    PROVIDERS = ("tavily", "firecrawl")
+    PROVIDERS = ("tavily", "firecrawl", "specstream")
 
     def __init__(
         self,
@@ -255,6 +263,8 @@ class WebSearchServer(BaseMCPServer):
         provider: Optional[str] = None,
         firecrawl_api_key: Optional[str] = None,
         firecrawl_api_url: Optional[str] = None,
+        specstream_api_key: Optional[str] = None,
+        specstream_api_url: Optional[str] = None,
     ):
         super().__init__(
             name="web_search",
@@ -275,6 +285,12 @@ class WebSearchServer(BaseMCPServer):
         # Self-hosted instances usually run without auth, so a custom URL
         # enables Firecrawl even when no key is set.
         self.firecrawl_self_hosted = self.firecrawl_api_url != FIRECRAWL_DEFAULT_API_URL
+        self.specstream_api_key = specstream_api_key or os.environ.get("SPECSTREAM_API_KEY")
+        self.specstream_api_url = (
+            specstream_api_url
+            or os.environ.get("SPECSTREAM_API_URL")
+            or SPECSTREAM_DEFAULT_API_URL
+        ).rstrip("/")
         self.provider = provider
         self.max_results = max_results
         self.search_depth = search_depth
@@ -301,6 +317,8 @@ class WebSearchServer(BaseMCPServer):
             return self.provider
         if not self.api_key and (self.firecrawl_api_key or self.firecrawl_self_hosted):
             return "firecrawl"
+        if not self.api_key and self.specstream_api_key:
+            return "specstream"
         return "tavily"
 
     def _get_backend(self) -> str:
@@ -442,8 +460,115 @@ class WebSearchServer(BaseMCPServer):
             },
         )
 
+    def _specstream_search(
+        self,
+        prompt: str,
+        max_results: int,
+        max_content_chars: Optional[int],
+        max_total_chars: Optional[int],
+    ) -> MCPToolResult:
+        """Execute web search via the SpecStream web search API."""
+        if not self.specstream_api_key:
+            content = (
+                f"[Web search for: {prompt}]\n\n"
+                "SpecStream web search requires SPECSTREAM_API_KEY environment variable.\n"
+                "Get an API key at: https://specstream.ai\n"
+                "Then set: export SPECSTREAM_API_KEY='your-key'"
+            )
+            return MCPToolResult(
+                content=content,
+                usage={},
+                cost_usd=0.0,
+                metadata={"tool": "web_search", "provider": "specstream", "error": "no_api_key"},
+            )
+
+        import httpx
+
+        num = max(1, min(int(max_results), SPECSTREAM_MAX_RESULTS))
+        try:
+            response = httpx.get(
+                f"{self.specstream_api_url}/web-search",
+                params={"q": prompt, "num": num, "speed": "fast"},
+                headers={"Authorization": f"Bearer {self.specstream_api_key}"},
+                timeout=30.0,
+            )
+            response.raise_for_status()
+            payload = response.json()
+        except httpx.HTTPStatusError as e:
+            status = e.response.status_code
+            try:
+                body = e.response.json()
+            except ValueError:
+                body = None
+            api_error = body.get("error") if isinstance(body, dict) else None
+            message = api_error.get("message") if isinstance(api_error, dict) else None
+            if status == 401:
+                error = "SpecStream rejected the key in SPECSTREAM_API_KEY"
+            elif status == 402:
+                error = "SpecStream credit is used up for this key; add credit at https://specstream.ai"
+            elif status == 429:
+                error = "SpecStream rate limit reached (HTTP 429); lower --concurrency or retry later"
+                retry_after = e.response.headers.get("Retry-After")
+                if retry_after:
+                    error += f" (Retry-After: {retry_after}s)"
+            else:
+                error = f"SpecStream search failed with HTTP {status}"
+            if message:
+                error += f": {message}"
+            return MCPToolResult(
+                content=f"Search error: {error}",
+                usage={},
+                cost_usd=0.0,
+                metadata={"tool": "web_search", "provider": "specstream", "error": error},
+            )
+        except (httpx.HTTPError, ValueError) as e:
+            return MCPToolResult(
+                content=f"Search error: {type(e).__name__}: {e}",
+                usage={},
+                cost_usd=0.0,
+                metadata={"tool": "web_search", "provider": "specstream", "error": str(e)},
+            )
+
+        data = payload.get("data") if isinstance(payload, dict) else None
+        if not isinstance(data, dict):
+            api_error = payload.get("error") if isinstance(payload, dict) else None
+            error = (
+                str(api_error.get("message") or "SpecStream search failed")
+                if isinstance(api_error, dict)
+                else "Invalid SpecStream response"
+            )
+            return MCPToolResult(
+                content=f"Search error: {error}",
+                usage={},
+                cost_usd=0.0,
+                metadata={"tool": "web_search", "provider": "specstream", "error": error},
+            )
+
+        # Results live under data.sources, not at the top level.
+        results = []
+        for source in data.get("sources") or []:
+            if not isinstance(source, dict) or not source.get("url"):
+                continue
+            snippet = source.get("snippet") or " ".join(
+                h for h in (source.get("highlights") or []) if isinstance(h, str)
+            )
+            results.append((source.get("title") or "No title", source["url"], snippet))
+
+        content = self._format_results(prompt, results, max_content_chars, max_total_chars)
+        return MCPToolResult(
+            content=content,
+            usage={},
+            cost_usd=SPECSTREAM_COST_PER_SEARCH,
+            metadata={
+                "tool": "web_search",
+                "provider": "specstream",
+                "query": prompt,
+                "num_results": len(results),
+            },
+        )
+
     def _execute_impl(self, prompt: str, **params: Any) -> MCPToolResult:
-        """Execute web search via Tavily API or Firecrawl.
+        """Execute web search via Tavily API, Firecrawl or SpecStream.
 
         Args:
             prompt: Search query
@@ -463,6 +588,10 @@ class WebSearchServer(BaseMCPServer):
 
         if self._resolve_provider() == "firecrawl":
             return self._firecrawl_search(
+                prompt, max_results, max_content_chars, max_total_chars
+            )
+        if self._resolve_provider() == "specstream":
+            return self._specstream_search(
                 prompt, max_results, max_content_chars, max_total_chars
             )
 
