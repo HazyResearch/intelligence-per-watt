@@ -62,6 +62,30 @@ class TestFRAMESHandler:
         )
         assert is_correct is False
 
+    @pytest.mark.parametrize(
+        "judge_reply, expected",
+        [
+            # "true" in the reasoning must not override the verdict line.
+            (
+                "extracted_final_answer: 1915\n"
+                "reasoning: It is true that the ship sank, but the year is wrong.\n"
+                "**correct:** no",
+                False,
+            ),
+            ("extracted_final_answer: Lyon\nreasoning: matches\n**correct:** yes", True),
+            ("extracted_final_answer: Lyon\nreasoning: matches\ncorrect: **yes**", True),
+            ("extracted_final_answer: Lyon\nreasoning: matches\ncorrect: Yes.", True),
+            ("TRUE", True),
+            ("FALSE", False),
+        ],
+    )
+    def test_verdict_line_formats(self, judge_reply: str, expected: bool) -> None:
+        handler = self._make_handler(chat_return=judge_reply)
+        is_correct, _ = handler.evaluate(
+            problem="Q", reference="A", model_answer="ans", metadata={}
+        )
+        assert is_correct is expected
+
     def test_extracts_answer(self) -> None:
         handler = self._make_handler(
             chat_return="extracted_final_answer: 42\nreasoning: correct\ncorrect: yes"

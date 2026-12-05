@@ -6,6 +6,7 @@ from typing import Dict, Optional, Tuple
 
 from ..core.registry import EvaluationRegistry
 from .base import EvaluationHandler
+from .helpers import parse_judge_grade
 
 LOGGER = logging.getLogger(__name__)
 
@@ -75,20 +76,14 @@ class FRAMESHandler(EvaluationHandler):
                 max_output_tokens=1024,
             )
 
-            structured_match = re.search(
-                r"^correct:\s*(yes|no)", raw, re.MULTILINE | re.IGNORECASE
-            )
-            if structured_match:
-                is_correct = structured_match.group(1).lower() == "yes"
+            grade = parse_judge_grade(raw)
+            bare_verdict = re.fullmatch(r"\s*(true|false)\W*", raw, re.IGNORECASE)
+            if grade is None and bare_verdict:
+                is_correct = bare_verdict.group(1).lower() == "true"
             else:
-                response_upper = raw.upper().strip()
-                if "TRUE" in response_upper:
-                    is_correct = True
-                elif "FALSE" in response_upper:
-                    is_correct = False
-                else:
+                if grade is None:
                     LOGGER.warning("Could not parse grade from response: %s", raw[:50])
-                    is_correct = False
+                is_correct = grade == "CORRECT"
 
             meta: Dict[str, object] = {
                 "raw_judge_output": raw,
