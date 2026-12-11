@@ -2,37 +2,21 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import List, Optional
+from typing import List
 
 import pytest
 
+from ipw.core.types import TelemetryReading
+from ipw.execution.telemetry_session import TelemetrySample
 from ipw.telemetry.energy_attribution import AttributionResult, EnergyAttribution
 from ipw.telemetry.eventbus import Event, EventBus
 from ipw.telemetry.events import EventType
 
 
-@dataclass
-class _FakeReading:
-    energy_joules: Optional[float] = None
-    cpu_energy_joules: Optional[float] = None
-    dram_energy_joules: Optional[float] = None
-    power_watts: Optional[float] = None
-    cpu_power_watts: Optional[float] = None
-    gpu_utilization_pct: Optional[float] = None
-    timestamp_nanos: int = 0
-
-
-@dataclass
-class _FakeSample:
-    timestamp: float
-    reading: _FakeReading
-
-
 class _FakeSession:
     """Stub that yields samples within a time window."""
 
-    def __init__(self, samples: List[_FakeSample]) -> None:
+    def __init__(self, samples: List[TelemetrySample]) -> None:
         self._samples = samples
 
     def window(self, start_time: float, end_time: float):
@@ -43,9 +27,9 @@ class TestEnergyAttribution:
     def test_emits_attributed_event_on_matching_tool_end(self) -> None:
         bus = EventBus()
         samples = [
-            _FakeSample(timestamp=10.0, reading=_FakeReading(
+            TelemetrySample(timestamp=10.0, reading=TelemetryReading(
                 energy_joules=0.0, cpu_energy_joules=0.0, power_watts=100.0)),
-            _FakeSample(timestamp=11.0, reading=_FakeReading(
+            TelemetrySample(timestamp=11.0, reading=TelemetryReading(
                 energy_joules=10.0, cpu_energy_joules=2.0, power_watts=110.0)),
         ]
         EnergyAttribution(bus=bus, session=_FakeSession(samples), is_cloud_fn=lambda evt: False)
@@ -65,14 +49,18 @@ class TestEnergyAttribution:
         assert result["gpu_energy_j"] == pytest.approx(10.0)
         assert result["cpu_energy_j"] == pytest.approx(2.0)
         assert result["duration_s"] == pytest.approx(1.0)
+        assert result["gpu_util_pct_avg"] is None
 
     def test_emits_attributed_event_on_lm_inference_end(self) -> None:
         bus = EventBus()
         samples = [
-            _FakeSample(timestamp=20.0, reading=_FakeReading(
-                energy_joules=0.0, cpu_energy_joules=0.0, power_watts=200.0)),
-            _FakeSample(timestamp=22.0, reading=_FakeReading(
-                energy_joules=50.0, cpu_energy_joules=4.0, power_watts=300.0)),
+            TelemetrySample(timestamp=20.0, reading=TelemetryReading(
+                energy_joules=0.0, cpu_energy_joules=0.0, power_watts=200.0,
+                gpu_compute_utilization_pct=0.0)),
+            TelemetrySample(timestamp=21.0, reading=TelemetryReading()),
+            TelemetrySample(timestamp=22.0, reading=TelemetryReading(
+                energy_joules=50.0, cpu_energy_joules=4.0, power_watts=300.0,
+                gpu_compute_utilization_pct=80.0)),
         ]
         EnergyAttribution(bus=bus, session=_FakeSession(samples), is_cloud_fn=lambda evt: False)
 
@@ -91,14 +79,15 @@ class TestEnergyAttribution:
         assert p["gpu_energy_j"] == pytest.approx(50.0)
         assert p["cpu_energy_j"] == pytest.approx(4.0)
         assert p["duration_s"] == pytest.approx(2.0)
+        assert p["gpu_util_pct_avg"] == pytest.approx(40.0)
 
-    def test_cloud_lm_sets_gpu_energy_none(self) -> None:
+    def test_cloud_lm_omits_local_gpu_metrics(self) -> None:
         bus = EventBus()
         samples = [
-            _FakeSample(timestamp=10.0, reading=_FakeReading(
+            TelemetrySample(timestamp=10.0, reading=TelemetryReading(
                 energy_joules=0.0, cpu_energy_joules=0.0)),
-            _FakeSample(timestamp=11.0, reading=_FakeReading(
-                energy_joules=10.0, cpu_energy_joules=2.0)),
+            TelemetrySample(timestamp=11.0, reading=TelemetryReading(
+                energy_joules=10.0, cpu_energy_joules=2.0, gpu_compute_utilization_pct=80.0)),
         ]
         EnergyAttribution(bus=bus, session=_FakeSession(samples), is_cloud_fn=lambda evt: True)
 
@@ -113,15 +102,16 @@ class TestEnergyAttribution:
         assert len(got) == 1
         p = got[0].payload
         assert p["gpu_energy_j"] is None
+        assert p["gpu_util_pct_avg"] is None
         assert p["cpu_energy_j"] == pytest.approx(2.0)
 
     def test_cloud_check_does_not_apply_to_tool_calls(self) -> None:
         bus = EventBus()
         samples = [
-            _FakeSample(timestamp=10.0, reading=_FakeReading(
+            TelemetrySample(timestamp=10.0, reading=TelemetryReading(
                 energy_joules=0.0, cpu_energy_joules=0.0)),
-            _FakeSample(timestamp=11.0, reading=_FakeReading(
-                energy_joules=5.0, cpu_energy_joules=1.0)),
+            TelemetrySample(timestamp=11.0, reading=TelemetryReading(
+                energy_joules=5.0, cpu_energy_joules=1.0, gpu_compute_utilization_pct=50.0)),
         ]
         EnergyAttribution(bus=bus, session=_FakeSession(samples), is_cloud_fn=lambda evt: True)
 
@@ -135,6 +125,7 @@ class TestEnergyAttribution:
 
         # Tool calls always run on local hardware — gpu_energy should be populated
         assert got[0].payload["gpu_energy_j"] == pytest.approx(5.0)
+        assert got[0].payload["gpu_util_pct_avg"] == pytest.approx(50.0)
 
     def test_mismatched_end_without_start_is_dropped(self) -> None:
         bus = EventBus()
@@ -163,8 +154,8 @@ class TestEnergyAttribution:
     def test_subject_name_unknown_when_payload_missing(self) -> None:
         bus = EventBus()
         samples = [
-            _FakeSample(timestamp=10.0, reading=_FakeReading(energy_joules=0.0, cpu_energy_joules=0.0)),
-            _FakeSample(timestamp=11.0, reading=_FakeReading(energy_joules=1.0, cpu_energy_joules=0.5)),
+            TelemetrySample(timestamp=10.0, reading=TelemetryReading(energy_joules=0.0, cpu_energy_joules=0.0)),
+            TelemetrySample(timestamp=11.0, reading=TelemetryReading(energy_joules=1.0, cpu_energy_joules=0.5)),
         ]
         EnergyAttribution(bus=bus, session=_FakeSession(samples), is_cloud_fn=lambda evt: False)
 
@@ -181,8 +172,8 @@ class TestEnergyAttribution:
     def test_shared_device_warning_propagates_from_callable(self) -> None:
         bus = EventBus()
         samples = [
-            _FakeSample(timestamp=10.0, reading=_FakeReading(energy_joules=0.0, cpu_energy_joules=0.0)),
-            _FakeSample(timestamp=11.0, reading=_FakeReading(energy_joules=1.0, cpu_energy_joules=0.5)),
+            TelemetrySample(timestamp=10.0, reading=TelemetryReading(energy_joules=0.0, cpu_energy_joules=0.0)),
+            TelemetrySample(timestamp=11.0, reading=TelemetryReading(energy_joules=1.0, cpu_energy_joules=0.5)),
         ]
         EnergyAttribution(
             bus=bus, session=_FakeSession(samples),
@@ -216,8 +207,8 @@ class TestEnergyAttribution:
     def test_turn_id_propagates_from_end_event(self) -> None:
         bus = EventBus()
         samples = [
-            _FakeSample(timestamp=10.0, reading=_FakeReading(energy_joules=0.0, cpu_energy_joules=0.0)),
-            _FakeSample(timestamp=11.0, reading=_FakeReading(energy_joules=1.0, cpu_energy_joules=0.5)),
+            TelemetrySample(timestamp=10.0, reading=TelemetryReading(energy_joules=0.0, cpu_energy_joules=0.0)),
+            TelemetrySample(timestamp=11.0, reading=TelemetryReading(energy_joules=1.0, cpu_energy_joules=0.5)),
         ]
         EnergyAttribution(bus=bus, session=_FakeSession(samples), is_cloud_fn=lambda evt: False)
 

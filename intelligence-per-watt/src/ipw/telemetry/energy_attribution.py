@@ -110,7 +110,7 @@ class EnergyAttribution:
         cpu_j = self._delta(samples, "cpu_energy_joules")
         dram_j = self._delta(samples, "dram_energy_joules")
         avg_w, peak_w = self._power_stats(samples)
-        util_avg = self._util_avg(samples)
+        util_avg = self._util_avg(samples) if not is_cloud else None
 
         return AttributionResult(
             window=window,
@@ -144,7 +144,7 @@ class EnergyAttribution:
 
     @staticmethod
     def _util_avg(samples) -> Optional[float]:
-        vals = [getattr(s.reading, "gpu_utilization_pct", None) for s in samples]
+        vals = [getattr(s.reading, "gpu_compute_utilization_pct", None) for s in samples]
         vals = [v for v in vals if v is not None]
         if not vals:
             return None
