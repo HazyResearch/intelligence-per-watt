@@ -17,8 +17,6 @@ struct RaplPackage {
     path: PathBuf,
     /// Maximum energy counter value before wraparound (in microjoules)
     max_energy_uj: u64,
-    /// Energy baseline at initialization (in microjoules)
-    energy_baseline_uj: u64,
     /// Last energy reading for delta/power calculation (in microjoules)
     last_energy_uj: u64,
 }
@@ -37,9 +35,12 @@ impl RaplReader {
 
     /// Try to create a new RAPL reader. Returns None if RAPL is not available.
     pub fn new() -> Option<Self> {
-        let base_path = Path::new(Self::RAPL_BASE_PATH);
+        Self::from_sysfs(Path::new(Self::RAPL_BASE_PATH))
+    }
+
+    fn from_sysfs(base_path: &Path) -> Option<Self> {
         if !base_path.exists() {
-            debug!("RAPL sysfs path does not exist: {}", Self::RAPL_BASE_PATH);
+            debug!("RAPL sysfs path does not exist: {}", base_path.display());
             return None;
         }
 
@@ -59,7 +60,8 @@ impl RaplReader {
             let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
 
             // Match intel-rapl:N pattern (package-level domains)
-            if !name.starts_with("intel-rapl:") || name.contains(':') && name.matches(':').count() > 1
+            if !name.starts_with("intel-rapl:")
+                || name.contains(':') && name.matches(':').count() > 1
             {
                 continue;
             }
@@ -93,7 +95,6 @@ impl RaplReader {
             packages.push(RaplPackage {
                 path,
                 max_energy_uj,
-                energy_baseline_uj: initial_energy_uj,
                 last_energy_uj: initial_energy_uj,
             });
         }
@@ -135,7 +136,6 @@ impl RaplReader {
             dt
         };
 
-        let mut total_energy_since_baseline_j = 0.0;
         let mut total_delta_j = 0.0;
         let mut any_success = false;
 
@@ -146,15 +146,7 @@ impl RaplReader {
                 None => continue,
             };
 
-            // Calculate energy since baseline with wraparound handling
-            let energy_since_baseline_uj = if current_energy_uj >= pkg.energy_baseline_uj {
-                current_energy_uj - pkg.energy_baseline_uj
-            } else {
-                // Wraparound occurred
-                (pkg.max_energy_uj - pkg.energy_baseline_uj) + current_energy_uj
-            };
-
-            // Calculate delta since last reading for power calculation
+            // Each successful reading advances this package's counter across a wrap.
             let delta_uj = if current_energy_uj >= pkg.last_energy_uj {
                 current_energy_uj - pkg.last_energy_uj
             } else {
@@ -164,16 +156,14 @@ impl RaplReader {
 
             pkg.last_energy_uj = current_energy_uj;
 
-            total_energy_since_baseline_j += energy_since_baseline_uj as f64 / 1_000_000.0;
             total_delta_j += delta_uj as f64 / 1_000_000.0;
             any_success = true;
 
             trace!(
-                "RAPL {:?}: current={} uJ, delta={} uJ, since_baseline={} uJ",
+                "RAPL {:?}: current={} uJ, delta={} uJ",
                 pkg.path.file_name(),
                 current_energy_uj,
-                delta_uj,
-                energy_since_baseline_uj
+                delta_uj
             );
         }
 
@@ -188,11 +178,11 @@ impl RaplReader {
             *self.last_power_w.lock().unwrap()
         };
 
-        // Update state
-        *self.accumulated_energy_j.lock().unwrap() = total_energy_since_baseline_j;
+        let mut accumulated_energy_j = self.accumulated_energy_j.lock().unwrap();
+        *accumulated_energy_j += total_delta_j;
         *self.last_power_w.lock().unwrap() = power_w;
 
-        Some((power_w, total_energy_since_baseline_j))
+        Some((power_w, *accumulated_energy_j))
     }
 
     /// Helper to read a u64 from a sysfs file
@@ -206,6 +196,26 @@ impl RaplReader {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reports_cumulative_energy_across_wraps() {
+        let root = std::env::temp_dir().join(format!("ipw-test-rapl-wrap-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let package = root.join("intel-rapl:0");
+        fs::create_dir(&package).unwrap();
+        fs::write(package.join("max_energy_range_uj"), "100000000").unwrap();
+        let counter = package.join("energy_uj");
+        fs::write(&counter, "20000000").unwrap();
+        let mut reader = RaplReader::from_sysfs(&root).unwrap();
+        let mut energy = Vec::new();
+        for current in [90_000_000, 10_000_000, 30_000_000, 80_000_000, 5_000_000] {
+            fs::write(&counter, current.to_string()).unwrap();
+            energy.push(reader.read().unwrap().1);
+        }
+        fs::remove_dir_all(&root).unwrap();
+
+        assert_eq!(energy, [70.0, 90.0, 110.0, 160.0, 185.0]);
+    }
 
     #[test]
     fn test_rapl_availability() {
