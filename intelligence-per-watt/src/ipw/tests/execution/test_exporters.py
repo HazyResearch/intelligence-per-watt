@@ -539,6 +539,37 @@ class TestResolvedUnresolvedCounts:
         assert totals["resolved"] == 0
         assert totals["unresolved"] == 0
 
+    @pytest.mark.parametrize(
+        ("is_resolved", "accuracy", "ipj", "ipw"),
+        [
+            (False, 0.0, 0.0, 0.0),
+            (True, 1.0, 1.0 / 12.0, 1.0 / 6.0),
+            (None, None, None, None),
+        ],
+    )
+    def test_benchmark_energy_uses_scored_accuracy(
+        self,
+        tmp_path: Path,
+        is_resolved: bool | None,
+        accuracy: float | None,
+        ipj: float | None,
+        ipw: float | None,
+    ) -> None:
+        trace = self._make_trace("q0", is_resolved=is_resolved)
+        path = tmp_path / "summary.json"
+        export_summary_json(
+            [trace],
+            {},
+            path,
+            bench_energy={"gpu_energy_joules": 12.0, "avg_gpu_power_watts": 6.0},
+        )
+
+        efficiency = json.loads(path.read_text())["efficiency"]
+        assert efficiency["accuracy"] == accuracy
+        assert (efficiency["ipj"], efficiency["ipw"]) == (ipj, ipw)
+        assert efficiency["total_gpu_energy_joules"] == 12.0
+        assert efficiency["avg_gpu_power_watts"] == 6.0
+
     def test_accuracy_computed_from_resolved(self, tmp_path: Path) -> None:
         """accuracy = resolved / (resolved + unresolved), ignoring None."""
         traces = [
