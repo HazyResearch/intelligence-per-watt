@@ -18,10 +18,21 @@ def normalize_math_answer(text: Optional[str]) -> Optional[str]:
     # Remove LaTeX math delimiters
     s = s.replace("$", "")
 
-    # Extract content inside the last \boxed{...} if present
-    boxed_matches = list(re.finditer(r"\\boxed\{([^}]*)\}", s))
-    if boxed_matches:
-        s = boxed_matches[-1].group(1)
+    # Match complete boxes without treating a fraction's closing brace as the box's.
+    if r"\boxed{" in s:
+        starts: list[int | None] = []
+        boxed_answer = s
+        for match in re.finditer(r"\\boxed\{|\\[{}\\]|[{}]", s):
+            token = match.group()
+            if token == r"\boxed{":
+                starts.append(match.end())
+            elif token == "{":
+                starts.append(None)
+            elif token == "}" and starts:
+                start = starts.pop()
+                if start is not None:
+                    boxed_answer = s[start:match.start()]
+        s = boxed_answer
 
     # Remove thin spaces / !, etc.
     s = re.sub(r"\\[!,]", "", s)
