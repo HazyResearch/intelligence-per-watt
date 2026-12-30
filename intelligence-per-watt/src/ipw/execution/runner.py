@@ -100,10 +100,9 @@ def _lookup_gpu_peak_tflops(gpu_name: str | None) -> float | None:
     if not gpu_name:
         return None
     name_upper = gpu_name.upper().strip()
-    for key, val in GPU_PEAK_TFLOPS_BF16.items():
-        if key.upper() in name_upper:
-            return val
-    return None
+    # Longest match, so that "NVIDIA H100 PCIe" reads its own row and not "H100".
+    matches = [key for key in GPU_PEAK_TFLOPS_BF16 if key.upper() in name_upper]
+    return GPU_PEAK_TFLOPS_BF16[max(matches, key=len)] if matches else None
 
 
 class ProfilerRunner:
