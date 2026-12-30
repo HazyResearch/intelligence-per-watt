@@ -1033,6 +1033,9 @@ class TestGpuPeakTflopsLookup:
     def test_finds_a100(self) -> None:
         assert _lookup_gpu_peak_tflops("NVIDIA A100-SXM4-80GB") == 312.0
 
+    def test_lookup_h100_pcie_reads_its_own_row(self) -> None:
+        assert _lookup_gpu_peak_tflops("NVIDIA H100 PCIe") == 756.0
+
     def test_finds_rtx_3090(self) -> None:
         assert _lookup_gpu_peak_tflops("NVIDIA GeForce RTX 3090") == 71.0
 

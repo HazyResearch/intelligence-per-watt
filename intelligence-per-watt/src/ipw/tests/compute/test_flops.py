@@ -71,6 +71,28 @@ class TestLookupParams:
         params = lookup_params("qwen2.5-7b-instruct")
         assert params == pytest.approx(7.62)
 
+    @pytest.mark.parametrize(
+        "model, expected",
+        [
+            ("deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B", 1.54),
+            ("deepseek-ai/DeepSeek-R1-Distill-Llama-8B", 8.03),
+            ("deepseek-ai/DeepSeek-R1-Distill-Llama-70B", 70.6),
+            ("deepseek-ai/DeepSeek-R1-0528-Qwen3-8B", 8.0),
+            ("deepseek-r1:8b", 8.0),
+            ("deepseek-r1:7b", 7.62),
+        ],
+    )
+    def test_deepseek_r1_distills_are_not_the_671b_model(self, model: str, expected: float) -> None:
+        assert lookup_params(model) == pytest.approx(expected)
+
+    @pytest.mark.parametrize("model", ["deepseek-ai/DeepSeek-R1", "deepseek-ai/DeepSeek-R1-0528", "deepseek-r1:671b"])
+    def test_full_deepseek_r1_is_unchanged(self, model: str) -> None:
+        assert lookup_params(model) == pytest.approx(671.0)
+
+    def test_longest_known_name_wins(self) -> None:
+        assert lookup_params("microsoft/Phi-4-mini-reasoning") == pytest.approx(3.8)
+        assert lookup_params("microsoft/Phi-4-reasoning") == pytest.approx(14.0)
+
 
 class TestEstimateFlopssFallback:
     """Test the 2*P*T fallback formula."""

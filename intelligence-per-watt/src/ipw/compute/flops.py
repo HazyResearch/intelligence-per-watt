@@ -46,6 +46,22 @@ MODEL_PARAMS: dict[str, float] = {
     "deepseek-v-3": 671.0,
     "deepseek-v-2.5": 236.0,
     "deepseek-coder-v-2": 236.0,
+    # DeepSeek-R1 distills: dense Qwen / Llama models, not the 671B MoE. Without
+    # their own rows they match "deepseek-r-1". The short names are Ollama tags
+    # (deepseek-r1:8b).
+    "deepseek-r-1-distill-qwen-1.5b": 1.54,
+    "deepseek-r-1-distill-qwen-7b": 7.62,
+    "deepseek-r-1-distill-qwen-14b": 14.8,
+    "deepseek-r-1-distill-qwen-32b": 32.5,
+    "deepseek-r-1-distill-llama-8b": 8.03,
+    "deepseek-r-1-distill-llama-70b": 70.6,
+    "deepseek-r-1-0528-qwen-3-8b": 8.0,
+    "deepseek-r-1-1.5b": 1.54,
+    "deepseek-r-1-7b": 7.62,
+    "deepseek-r-1-8b": 8.0,
+    "deepseek-r-1-14b": 14.8,
+    "deepseek-r-1-32b": 32.5,
+    "deepseek-r-1-70b": 70.6,
     # Phi
     "phi-3-mini": 3.82,
     "phi-3-small": 7.39,
@@ -69,9 +85,7 @@ MODEL_PARAMS: dict[str, float] = {
     # request via Instruction-Following Pruning, so the nominal 4B upper bound is
     # used here -- FLOPs and flops_per_joule for that label are an estimate of
     # active compute, not a measured figure. Apple has not published exact
-    # parameter counts. Core Advanced is listed first because `lookup_params`
-    # falls back to a substring scan in insertion order and "afm-3" is a
-    # substring of the longer labels.
+    # parameter counts.
     "afm-3-core-advanced": 4.0,
     "afm-3-core": 3.0,
     "afm-3": 3.0,
@@ -115,9 +129,14 @@ def lookup_params(model: str) -> float | None:
     # Try exact match first
     if normalized in MODEL_PARAMS:
         return MODEL_PARAMS[normalized]
-    # Try partial match
+    # Then the longest known name inside the requested one, so that
+    # "phi-4-mini-reasoning" reads the "phi-4-mini" row and not "phi-4".
+    contained = [key for key in MODEL_PARAMS if key in normalized]
+    if contained:
+        return MODEL_PARAMS[max(contained, key=len)]
+    # Then a known name that contains the requested one
     for key, params in MODEL_PARAMS.items():
-        if key in normalized or normalized in key:
+        if normalized in key:
             return params
     return None
 
